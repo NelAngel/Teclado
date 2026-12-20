@@ -2,7 +2,7 @@
 
 App Android que convierte el teléfono en teclado y mouse inalámbrico (Bluetooth HID y Wi-Fi), con receptor para Windows y Linux.
 
-**Estado:** Fundación + capa de conexión (Wi-Fi y Bluetooth HID). Touchpad, Teclado y Multimedia funcionan sobre esa conexión; Ajustes sigue vacío.
+**Estado:** Fundación + capa de conexión (Wi-Fi y Bluetooth HID). Control remoto unificado con Mouse (Joystick/Touchpad), Teclado y Multimedia; Ajustes sigue vacío.
 
 ## Requisitos
 - Android Studio Koala (2024.1) o superior, JDK 17.

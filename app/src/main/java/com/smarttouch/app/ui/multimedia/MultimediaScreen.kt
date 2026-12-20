@@ -1,130 +1,179 @@
 package com.smarttouch.app.ui.multimedia
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeDown
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.smarttouch.app.connection.ConnectionState
 import com.smarttouch.app.connection.InputEvent
 import com.smarttouch.app.connection.MediaKey
-import com.smarttouch.app.ui.common.ConnectionBanner
-import com.smarttouch.app.ui.remote.RemoteViewModel
+import com.smarttouch.app.ui.common.ConnectionNotice
+import com.smarttouch.app.ui.common.HoldKey
+import com.smarttouch.app.ui.common.KeyCap
+import com.smarttouch.app.ui.common.RemoteCard
+import com.smarttouch.app.ui.common.SectionLabel
+import com.smarttouch.core.theme.Black
+import com.smarttouch.core.theme.StrokeColor
+import com.smarttouch.core.theme.SurfaceElevated
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MultimediaScreen(
-    onBack: () -> Unit,
+fun MultimediaPanel(
+    connection: ConnectionState,
     onConnect: () -> Unit,
-    viewModel: RemoteViewModel = hiltViewModel(),
+    onSend: (InputEvent) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val connection by viewModel.connection.collectAsStateWithLifecycle()
-    fun media(key: MediaKey) = viewModel.send(InputEvent.Media(key))
+    fun media(key: MediaKey) = onSend(InputEvent.Media(key))
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Multimedia") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
-                    }
-                },
-            )
-        },
-    ) { padding ->
+    Column(
+        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp).padding(bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        ConnectionNotice(connection, onConnect)
+        SectionLabel("MULTIMEDIA")
+
         Column(
-            modifier = Modifier.padding(padding).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .border(1.dp, StrokeColor, RoundedCornerShape(28.dp))
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceEvenly,
         ) {
-            ConnectionBanner(connection, onConnect)
+            Box(
+                modifier = Modifier
+                    .size(124.dp)
+                    .clip(CircleShape)
+                    .background(Black)
+                    .border(1.dp, StrokeColor, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Filled.MusicNote,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(52.dp),
+                )
+            }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                MediaButton(Icons.Filled.SkipPrevious, "Anterior") { media(MediaKey.PREVIOUS) }
-                MediaButton(Icons.Filled.PlayArrow, "Play / Pausa") { media(MediaKey.PLAY_PAUSE) }
-                MediaButton(Icons.Filled.SkipNext, "Siguiente") { media(MediaKey.NEXT) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                RoundMediaKey(Icons.Filled.SkipPrevious, "Anterior", 62.dp) { media(MediaKey.PREVIOUS) }
+                RoundMediaKey(Icons.Filled.PlayArrow, "Play / Pausa", 92.dp, accent = true) { media(MediaKey.PLAY_PAUSE) }
+                RoundMediaKey(Icons.Filled.SkipNext, "Siguiente", 62.dp) { media(MediaKey.NEXT) }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                MediaButton(Icons.Filled.VolumeDown, "Vol −", repeat = true) { media(MediaKey.VOLUME_DOWN) }
-                MediaButton(Icons.Filled.VolumeOff, "Silencio") { media(MediaKey.MUTE) }
-                MediaButton(Icons.Filled.VolumeUp, "Vol +", repeat = true) { media(MediaKey.VOLUME_UP) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                MediaButton(Icons.Filled.Stop, "Detener") { media(MediaKey.STOP) }
+
+            RoundMediaKey(Icons.Filled.Stop, "Detener", 54.dp) { media(MediaKey.STOP) }
+        }
+
+        RemoteCard {
+            SectionLabel("VOLUMEN")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HoldKey(
+                    label = "−",
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    onTrigger = { media(MediaKey.VOLUME_DOWN) },
+                )
+                KeyCap(
+                    label = "SILENCIO",
+                    modifier = Modifier.weight(1.4f).height(52.dp),
+                ) { media(MediaKey.MUTE) }
+                HoldKey(
+                    label = "+",
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    onTrigger = { media(MediaKey.VOLUME_UP) },
+                )
             }
         }
     }
 }
 
-/** Botón redondo. Con [repeat] = true repite mientras se mantiene pulsado (volumen). */
+/** Botón circular multimedia; con [repeat] = true repite mientras se mantiene pulsado. */
 @Composable
-private fun MediaButton(
+private fun RoundMediaKey(
     icon: ImageVector,
     label: String,
+    size: Dp,
+    accent: Boolean = false,
     repeat: Boolean = false,
     onTrigger: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val trigger by rememberUpdatedState(onTrigger)
+    val bg = if (accent) MaterialTheme.colorScheme.primary else SurfaceElevated
+    val fg = if (accent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    val border = if (accent) MaterialTheme.colorScheme.primary else StrokeColor
 
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(
-            modifier = Modifier.size(76.dp).pointerInput(repeat) {
-                detectTapGestures(onPress = {
-                    val job = scope.launch {
-                        trigger()
-                        if (repeat) {
-                            delay(400)
-                            while (true) {
-                                trigger()
-                                delay(90)
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(bg)
+            .border(1.dp, border, CircleShape)
+            .pointerInput(repeat) {
+                detectTapGestures(
+                    onPress = {
+                        val job = scope.launch {
+                            trigger()
+                            if (repeat) {
+                                delay(400)
+                                while (true) {
+                                    trigger()
+                                    delay(90)
+                                }
                             }
                         }
-                    }
-                    tryAwaitRelease()
-                    job.cancel()
-                })
+                        tryAwaitRelease()
+                        job.cancel()
+                    },
+                )
             },
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant,
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(icon, contentDescription = label, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
-            }
-        }
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = fg,
+            modifier = Modifier.size(size * 0.42f),
+        )
     }
 }

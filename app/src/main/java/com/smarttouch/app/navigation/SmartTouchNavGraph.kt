@@ -5,37 +5,48 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.smarttouch.app.ui.connections.ConnectionsScreen
-import com.smarttouch.app.ui.home.HomeScreen
-import com.smarttouch.app.ui.keyboard.KeyboardScreen
-import com.smarttouch.app.ui.multimedia.MultimediaScreen
+import com.smarttouch.app.ui.remote.RemoteScreen
+import com.smarttouch.app.ui.remote.RemoteTab
 import com.smarttouch.app.ui.screens.PlaceholderScreen
-import com.smarttouch.app.ui.touchpad.TouchpadScreen
 
 @Composable
 fun SmartTouchNavGraph() {
     val navController = rememberNavController()
     val back = { navController.popBackStack(); Unit }
     val toConnections = { navController.navigate(Destination.Connections.route) }
+    val toSettings = { navController.navigate(Destination.Settings.route) }
 
     NavHost(navController = navController, startDestination = Destination.Home.route) {
         composable(Destination.Home.route) {
-            HomeScreen(onNavigate = { navController.navigate(it.route) })
-        }
-        composable(Destination.Connections.route) {
-            ConnectionsScreen(onBack = back)
+            RemoteScreen(
+                initialTab = RemoteTab.MOUSE,
+                onOpenConnections = toConnections,
+                onOpenSettings = toSettings,
+            )
         }
         composable(Destination.Touchpad.route) {
-            TouchpadScreen(
-                onBack = back,
-                onConnect = toConnections,
-                onOpenKeyboard = { navController.navigate(Destination.Keyboard.route) },
+            RemoteScreen(
+                initialTab = RemoteTab.MOUSE,
+                onOpenConnections = toConnections,
+                onOpenSettings = toSettings,
             )
         }
         composable(Destination.Keyboard.route) {
-            KeyboardScreen(onBack = back, onConnect = toConnections)
+            RemoteScreen(
+                initialTab = RemoteTab.KEYBOARD,
+                onOpenConnections = toConnections,
+                onOpenSettings = toSettings,
+            )
         }
         composable(Destination.Multimedia.route) {
-            MultimediaScreen(onBack = back, onConnect = toConnections)
+            RemoteScreen(
+                initialTab = RemoteTab.MULTIMEDIA,
+                onOpenConnections = toConnections,
+                onOpenSettings = toSettings,
+            )
+        }
+        composable(Destination.Connections.route) {
+            ConnectionsScreen(onBack = back)
         }
         composable(Destination.Settings.route) {
             PlaceholderScreen(title = Destination.Settings.title, onBack = back)
