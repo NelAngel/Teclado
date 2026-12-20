@@ -1,5 +1,12 @@
 # Changelog
 
+## [Sin versión] - SDLYGANE TECLADO
+- Nombre visible `SDLYGANE TECLADO`, icono de lanzador adaptativo e imagen de marca en cabecera.
+- Teclado en pantalla rediseñado: QWERTY con capas ABC / 123 / NAV, modificadores, atajos, acentos, flechas, edición, F1–F12 y retroceso repetible.
+- Velocidad del touchpad sin aceleración automática; la sensibilidad se guarda en preferencias.
+- Multimedia: botones con respuesta visual y un solo evento por toque; Bluetooth espacia los reportes HID; el receptor usa backend nativo en Windows/Linux con `pynput` como respaldo (play/pausa, siguiente, anterior, detener y volumen).
+- Conexión persistente: `ConnectionService` en primer plano mantiene Wi-Fi/Bluetooth al salir de la app; `ConnectionStore` recuerda la última conexión para reconectar al reabrir.
+
 ## [Sin versión] - Conexión
 - `ConnectionManager` + `InputEvent`: API única para enviar teclado/mouse/multimedia, independiente del medio.
 - Wi-Fi: WebSocket (OkHttp), autenticación por PIN (HMAC), descubrimiento mDNS.

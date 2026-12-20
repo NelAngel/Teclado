@@ -208,7 +208,13 @@ class BluetoothHidManager @Inject constructor(
                 tap(proxy, device, it.usage, event.modifiers.fold(0) { acc, m -> acc or m.hidBit })
             }
             is InputEvent.Media -> {
+                // Windows y algunos hosts pierden la pulsación si los reportes van
+                // pegados. Se envía un release previo, se mantiene la tecla 12 ms
+                // y se suelta: así play/pausa, siguiente y anterior son fiables.
+                proxy.sendReport(device, HidDescriptor.ID_CONSUMER, HidDescriptor.consumerReport(0))
+                Thread.sleep(4)
                 proxy.sendReport(device, HidDescriptor.ID_CONSUMER, HidDescriptor.consumerReport(event.key.usage))
+                Thread.sleep(12)
                 proxy.sendReport(device, HidDescriptor.ID_CONSUMER, HidDescriptor.consumerReport(0))
             }
         }
@@ -233,7 +239,7 @@ class BluetoothHidManager @Inject constructor(
             val device = proxy as BluetoothHidDevice
             hid = device
             val sdp = BluetoothHidDeviceAppSdpSettings(
-                "Smart Touch", "Teclado y mouse", "Smart Touch",
+                "SDLYGANE TECLADO", "Teclado y mouse", "SDLYGANE TECLADO",
                 BluetoothHidDevice.SUBCLASS1_COMBO, HidDescriptor.REPORT_MAP,
             )
             val registering = device.registerApp(sdp, null, null, executor, hidCallback)

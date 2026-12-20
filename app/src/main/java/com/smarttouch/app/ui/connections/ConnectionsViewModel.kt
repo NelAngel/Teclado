@@ -74,7 +74,7 @@ class ConnectionsViewModel @Inject constructor(
         }
     }
 
-    fun testText() = manager.send(InputEvent.Text("Hola desde Smart Touch"))
+    fun testText() = manager.send(InputEvent.Text("Hola desde SDLYGANE TECLADO"))
 
     override fun onCleared() {
         stopScan()

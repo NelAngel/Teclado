@@ -1,9 +1,11 @@
 package com.smarttouch.app.ui.common
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,24 +26,25 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.smarttouch.app.R
 import com.smarttouch.app.connection.ConnectionState
 import com.smarttouch.core.theme.StrokeColor
 import com.smarttouch.core.theme.Success
 import com.smarttouch.core.theme.Surface
 import com.smarttouch.core.theme.SurfaceElevated
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /** Cabecera simple para pantallas secundarias (Conexiones, Ajustes). */
 @Composable
@@ -109,13 +112,19 @@ fun RemoteHeader(
                     .clip(CircleShape)
                     .background(if (connected) Success else Color(0xFF777777)),
             )
+            Image(
+                painter = painterResource(R.drawable.ic_brand),
+                contentDescription = null,
+                modifier = Modifier.size(24.dp),
+            )
             Column {
                 Text(
-                    "SMART TOUCH",
+                    "SDLYGANE TECLADO",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.sp,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
                 )
                 Text(
                     when (connection) {
@@ -249,32 +258,36 @@ fun HoldKey(
     onTrigger: () -> Unit,
 ) {
     val current by rememberUpdatedState(onTrigger)
-    val scope = rememberCoroutineScope()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val bg = if (accent) MaterialTheme.colorScheme.primary else SurfaceElevated
     val fg = if (accent) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
     val border = if (accent) MaterialTheme.colorScheme.primary else StrokeColor
+
+    // El primer disparo es síncrono al pulsar (no se pierde en toques rápidos);
+    // después repite mientras siga pulsada.
+    LaunchedEffect(pressed, enabled) {
+        if (enabled && pressed) {
+            current()
+            delay(initialDelayMs)
+            while (pressed) {
+                current()
+                delay(repeatMs)
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
             .background(if (enabled) bg else bg.copy(alpha = 0.35f))
             .border(1.dp, border.copy(alpha = if (enabled) 1f else 0.35f), RoundedCornerShape(12.dp))
-            .pointerInput(enabled, initialDelayMs, repeatMs) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(
-                    onPress = {
-                        val job = scope.launch {
-                            current()
-                            delay(initialDelayMs)
-                            while (true) {
-                                current()
-                                delay(repeatMs)
-                            }
-                        }
-                        tryAwaitRelease()
-                        job.cancel()
-                    },
-                )
-            }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = {},
+            )
             .padding(horizontal = 8.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

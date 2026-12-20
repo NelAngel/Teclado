@@ -11,7 +11,7 @@ enum class KeyModifier(val wire: String, val hidBit: Int) {
 /** Teclas no imprimibles. [hid] es el "usage" HID de teclado (página 0x07). */
 enum class SpecialKey(val wire: String, val hid: Int) {
     ENTER("enter", 0x28), ESC("esc", 0x29), BACKSPACE("backspace", 0x2A), TAB("tab", 0x2B),
-    SPACE("space", 0x2C), DELETE("delete", 0x4C),
+    SPACE("space", 0x2C), INSERT("insert", 0x49), DELETE("delete", 0x4C),
     /** Tecla Windows/Cmd/Super sola (solo modificador, sin usage). */
     WIN("win", 0),
     HOME("home", 0x4A), END("end", 0x4D), PAGE_UP("page_up", 0x4B), PAGE_DOWN("page_down", 0x4E),

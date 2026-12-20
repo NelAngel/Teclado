@@ -1,9 +1,15 @@
 package com.smarttouch.app.connection
 
+import android.content.Context
+import android.content.Intent
 import android.os.Build
+import androidx.core.content.ContextCompat
 import com.smarttouch.app.connection.bluetooth.BluetoothHidManager
 import com.smarttouch.app.connection.bluetooth.BtLink
+import com.smarttouch.app.connection.bluetooth.BtStatus
 import com.smarttouch.app.connection.wifi.WifiTransport
+import com.smarttouch.app.service.ConnectionService
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
@@ -17,7 +23,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Frecuencia máxima de reportes de movimiento (~60 Hz); el primer movimiento se envía al instante. */
 private const val MOVE_INTERVAL_NS = 16_000_000L
@@ -31,7 +39,9 @@ private const val MOVE_INTERVAL_NS = 16_000_000L
  */
 @Singleton
 class ConnectionManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val wifiFactory: WifiTransport.Factory,
+    private val store: ConnectionStore,
     val bluetooth: BluetoothHidManager,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -56,6 +66,54 @@ class ConnectionManager @Inject constructor(
 
     init {
         scope.launch { bluetooth.link.collect(::onBluetoothLink) }
+        scope.launch {
+            _state.collect { state ->
+                // Solo se arranca al conectar; las paradas son explícitas para no
+                // cancelar el reinicio automático del servicio tras matar el proceso.
+                if (state is ConnectionState.Connected) startConnectionService()
+            }
+        }
+    }
+
+    /** Reconecta la última conexión guardada (por ejemplo, tras reiniciar el proceso). */
+    fun restoreLastConnection() {
+        if (_state.value !is ConnectionState.Disconnected) return
+        when (val saved = store.load()) {
+            is SavedConnection.Wifi -> connectWifi(saved.host, saved.port, saved.pin)
+            is SavedConnection.Bluetooth -> {
+                bluetooth.start()
+                scope.launch {
+                    val status = withTimeoutOrNull(5_000) {
+                        bluetooth.status.first {
+                            it is BtStatus.Ready || it is BtStatus.Unavailable
+                        }
+                    }
+                    if (status is BtStatus.Ready) {
+                        connectBluetooth(saved.address)
+                    } else {
+                        _state.value = ConnectionState.Failed(
+                            (status as? BtStatus.Unavailable)?.reason
+                                ?: "Bluetooth no disponible para reconectar",
+                        )
+                        stopConnectionService()
+                    }
+                }
+            }
+            null -> stopConnectionService()
+        }
+    }
+
+    private fun startConnectionService() {
+        val intent = Intent(context, ConnectionService::class.java)
+        try {
+            ContextCompat.startForegroundService(context, intent)
+        } catch (_: Exception) {
+            // Android 12+ puede bloquear el arranque si la app está en segundo plano.
+        }
+    }
+
+    private fun stopConnectionService() {
+        context.stopService(Intent(context, ConnectionService::class.java))
     }
 
     fun send(event: InputEvent) {
@@ -133,7 +191,8 @@ class ConnectionManager @Inject constructor(
     }
 
     fun connectWifi(host: String, port: Int, pin: String) {
-        disconnect()
+        disconnect(clearSaved = false)
+        store.saveWifi(host.trim(), port, pin.trim())
         _state.value = ConnectionState.Connecting("$host:$port", ConnectionType.WIFI)
         wifiJob = scope.launch {
             val transport = wifiFactory.create(host.trim(), port, pin.trim(), Build.MODEL ?: "Android")
@@ -143,6 +202,7 @@ class ConnectionManager @Inject constructor(
                     clearPendingMoves()
                     _state.value = if (reason == null) ConnectionState.Disconnected
                     else ConnectionState.Failed(reason)
+                    stopConnectionService()
                 }
             }
             try {
@@ -155,20 +215,25 @@ class ConnectionManager @Inject constructor(
             } catch (e: Exception) {
                 transport.close()
                 _state.value = ConnectionState.Failed(e.message ?: "No se pudo conectar")
+                stopConnectionService()
             }
         }
     }
 
     fun connectBluetooth(address: String) {
-        disconnect()
+        disconnect(clearSaved = false)
+        store.saveBluetooth(address)
         val name = bluetooth.nameOf(address) ?: address
         _state.value = ConnectionState.Connecting(name, ConnectionType.BLUETOOTH)
         if (!bluetooth.connect(address)) {
             _state.value = ConnectionState.Failed("Bluetooth HID no está listo. Revisa permisos y que Bluetooth esté activo.")
+            stopConnectionService()
         }
     }
 
-    fun disconnect() {
+    fun disconnect() = disconnect(clearSaved = true)
+
+    private fun disconnect(clearSaved: Boolean) {
         wifiJob?.cancel()
         wifiJob = null
         active?.close()
@@ -176,6 +241,10 @@ class ConnectionManager @Inject constructor(
         clearPendingMoves()
         bluetooth.disconnect()
         _state.value = ConnectionState.Disconnected
+        if (clearSaved) {
+            store.clear()
+            stopConnectionService()
+        }
     }
 
     private fun onBluetoothLink(link: BtLink) {
@@ -192,10 +261,12 @@ class ConnectionManager @Inject constructor(
                     active = null
                     clearPendingMoves()
                     _state.value = ConnectionState.Disconnected
+                    stopConnectionService()
                 } else if (current is ConnectionState.Connecting && current.type == ConnectionType.BLUETOOTH) {
                     _state.value = ConnectionState.Failed(
                         "No se pudo conectar. Empareja primero el teléfono desde el Bluetooth del equipo."
                     )
+                    stopConnectionService()
                 }
             }
         }

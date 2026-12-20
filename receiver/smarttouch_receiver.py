@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Receptor de Smart Touch: recibe eventos del teléfono por Wi-Fi e inyecta teclado/mouse.
+"""Receptor de SDLYGANE TECLADO: recibe eventos del teléfono por Wi-Fi e inyecta teclado/mouse.
 
 Uso:  python smarttouch_receiver.py [--port 8765] [--pin 123456] [--dry-run] [--no-mdns]
 Protocolo: docs/protocol/wifi.md
@@ -11,7 +11,10 @@ import hmac
 import json
 import logging
 import secrets
+import shutil
 import socket
+import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -36,11 +39,150 @@ class LogInjector:
         print("EVENT", json.dumps(ev, ensure_ascii=False))
 
 
+class MediaInjector:
+    """Envía teclas multimedia con el backend más fiable de cada sistema.
+
+    En Windows se usa ``keybd_event`` con el flag de tecla extendida (las teclas
+    multimedia lo necesitan y algunos equipos ignoran el evento si falta). En
+    Linux se intenta primero MPRIS/pactl y luego xdotool; pynput queda como
+    último recurso. Así play/pausa, siguiente, anterior y volumen funcionan.
+    """
+
+    WINDOWS_VK = {
+        "play_pause": 0xB3, "stop": 0xB2, "next": 0xB0, "previous": 0xB1,
+        "volume_up": 0xAF, "volume_down": 0xAE, "mute": 0xAD,
+    }
+    PYNPUT = {
+        "play_pause": "media_play_pause", "stop": "media_stop", "next": "media_next",
+        "previous": "media_previous", "volume_up": "media_volume_up",
+        "volume_down": "media_volume_down", "mute": "media_volume_mute",
+    }
+    PLAYERCTL = {
+        "play_pause": "play-pause", "stop": "stop", "next": "next", "previous": "previous",
+    }
+    XDOTOOL = {
+        "play_pause": "XF86AudioPlay", "stop": "XF86AudioStop", "next": "XF86AudioNext",
+        "previous": "XF86AudioPrev", "volume_up": "XF86AudioRaiseVolume",
+        "volume_down": "XF86AudioLowerVolume", "mute": "XF86AudioMute",
+    }
+
+    def tap(self, name: str) -> None:
+        if name not in self.WINDOWS_VK:
+            log.warning("Tecla multimedia desconocida: %s", name)
+            return
+        if sys.platform == "win32" and self._windows(name):
+            return
+        if sys.platform.startswith("linux"):
+            if self._linux_player(name):
+                return
+            if self._xdotool(name):
+                return
+        if self._pynput(name):
+            return
+        log.warning("No se pudo enviar la tecla multimedia %s", name)
+
+    def _windows(self, name: str) -> bool:
+        try:
+            import ctypes
+
+            vk = self.WINDOWS_VK[name]
+            extended = 0x0001
+            keyup = 0x0002
+            user32 = ctypes.windll.user32
+            user32.keybd_event(vk, 0, extended, 0)
+            time.sleep(0.02)
+            user32.keybd_event(vk, 0, extended | keyup, 0)
+            return True
+        except Exception:
+            log.debug("keybd_event falló", exc_info=True)
+            return False
+
+    def _pynput(self, name: str) -> bool:
+        try:
+            from pynput.keyboard import Controller, Key
+
+            key = getattr(Key, self.PYNPUT[name], None)
+            if key is None:
+                return False
+            kb = Controller()
+            kb.press(key)
+            time.sleep(0.02)
+            kb.release(key)
+            return True
+        except Exception:
+            log.debug("pynput multimedia falló", exc_info=True)
+            return False
+
+    def _linux_player(self, name: str) -> bool:
+        command = self.PLAYERCTL.get(name)
+        if command and shutil.which("playerctl"):
+            try:
+                result = subprocess.run(
+                    ["playerctl", command], check=False, timeout=2,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if result.returncode == 0:
+                    return True
+            except Exception:
+                log.debug("playerctl falló", exc_info=True)
+        if name in ("volume_up", "volume_down", "mute"):
+            return self._linux_volume(name)
+        return False
+
+    def _linux_volume(self, name: str) -> bool:
+        if shutil.which("pactl"):
+            if name == "mute":
+                command = ["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"]
+            elif name == "volume_up":
+                command = ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "+5%"]
+            else:
+                command = ["pactl", "set-sink-volume", "@DEFAULT_SINK@", "-5%"]
+            try:
+                result = subprocess.run(
+                    command, check=False, timeout=2,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                if result.returncode == 0:
+                    return True
+            except Exception:
+                log.debug("pactl falló", exc_info=True)
+        if shutil.which("amixer"):
+            if name == "mute":
+                command = ["amixer", "-q", "sset", "Master", "toggle"]
+            elif name == "volume_up":
+                command = ["amixer", "-q", "sset", "Master", "5%+"]
+            else:
+                command = ["amixer", "-q", "sset", "Master", "5%-"]
+            try:
+                result = subprocess.run(
+                    command, check=False, timeout=2,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+                return result.returncode == 0
+            except Exception:
+                log.debug("amixer falló", exc_info=True)
+        return False
+
+    def _xdotool(self, name: str) -> bool:
+        if not shutil.which("xdotool"):
+            return False
+        try:
+            result = subprocess.run(
+                ["xdotool", "key", self.XDOTOOL[name]], check=False, timeout=2,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            return result.returncode == 0
+        except Exception:
+            log.debug("xdotool falló", exc_info=True)
+            return False
+
+
 class PynputInjector:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.kb = None
         self.mouse = None
+        self.media_backend = MediaInjector()
 
     def _ensure(self) -> None:
         if self.kb is not None:
@@ -50,15 +192,18 @@ class PynputInjector:
 
         self.kb, self.mouse = Keyboard(), Mouse()
         self.buttons = {"left": Button.left, "right": Button.right, "middle": Button.middle}
-        names = ["enter", "esc", "backspace", "tab", "space", "delete", "home", "end",
+        names = ["enter", "esc", "backspace", "tab", "space", "insert", "delete", "home", "end",
                  "page_up", "page_down", "up", "down", "left", "right"] + [f"f{i}" for i in range(1, 13)]
-        self.keys = {n: getattr(Key, n) for n in names}
+        keys = {}
+        for n in names:
+            key = getattr(Key, n, None)
+            if key is not None:
+                keys[n] = key
+        # macOS no tiene Key.insert; se usa Help/Insert si existe.
+        keys.setdefault("insert", getattr(Key, "help", None))
+        self.keys = {k: v for k, v in keys.items() if v is not None}
         self.keys["win"] = Key.cmd
         self.mods = {"ctrl": Key.ctrl, "shift": Key.shift, "alt": Key.alt, "meta": Key.cmd}
-        media = {"play_pause": "media_play_pause", "next": "media_next", "previous": "media_previous",
-                 "volume_up": "media_volume_up", "volume_down": "media_volume_down",
-                 "mute": "media_volume_mute"}
-        self.media = {k: getattr(Key, v) for k, v in media.items() if hasattr(Key, v)}
 
     def handle(self, ev: dict) -> None:
         with self._lock:
@@ -74,22 +219,22 @@ class PynputInjector:
             elif t == "text":
                 self.kb.type(str(ev["text"])[:MAX_TEXT])
             elif t == "key":
-                key = self.keys[ev["key"]]
-                mods = [self.mods[m] for m in ev.get("mods", [])]
+                key = self.keys.get(ev.get("key"))
+                if key is None:
+                    log.warning("Tecla desconocida: %s", ev.get("key"))
+                    return
+                mods = [self.mods[m] for m in ev.get("mods", []) if m in self.mods]
                 with self.kb.pressed(*mods):
                     self.kb.press(key)
                     self.kb.release(key)
             elif t == "shortcut":
                 ch = str(ev["char"])[:1]
-                mods = [self.mods[m] for m in ev.get("mods", [])]
+                mods = [self.mods[m] for m in ev.get("mods", []) if m in self.mods]
                 with self.kb.pressed(*mods):
                     self.kb.press(ch)
                     self.kb.release(ch)
             elif t == "media":
-                key = self.media.get(ev["key"])
-                if key is not None:
-                    self.kb.press(key)
-                    self.kb.release(key)
+                self.media_backend.tap(str(ev.get("key", "")))
 
 
 def _clamp(v) -> int:
@@ -244,7 +389,7 @@ def local_ip() -> str:
 
 
 async def main() -> None:
-    ap = argparse.ArgumentParser(description="Receptor Smart Touch")
+    ap = argparse.ArgumentParser(description="Receptor SDLYGANE TECLADO")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--pin", default=None, help="PIN de 6 dígitos (por defecto se genera uno)")
     ap.add_argument("--dry-run", action="store_true", help="no inyectar, solo imprimir eventos")
@@ -274,7 +419,7 @@ async def main() -> None:
             log.warning("No se pudo anunciar por mDNS (%s). Usa la IP manualmente.", e)
 
     async with serve(receiver.handler, "0.0.0.0", args.port, max_size=64 * 1024):
-        print(f"\n  Smart Touch Receiver\n  IP: {ip}   Puerto: {args.port}\n  PIN: {pin}\n")
+        print(f"\n  SDLYGANE TECLADO · Receptor\n  IP: {ip}   Puerto: {args.port}\n  PIN: {pin}\n")
         try:
             await asyncio.Future()
         finally:

@@ -1,5 +1,6 @@
 package com.smarttouch.app.ui.touchpad
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -75,8 +77,10 @@ fun MousePanel(
     onClick: (MouseButton) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("smarttouch_settings", Context.MODE_PRIVATE) }
     var modeName by rememberSaveable { mutableStateOf(MouseMode.JOYSTICK.name) }
-    var sensitivity by rememberSaveable { mutableStateOf(1.5f) }
+    var sensitivity by rememberSaveable { mutableStateOf(prefs.getFloat("mouse_speed", 1.5f)) }
     val mode = MouseMode.valueOf(modeName)
 
     Column(
@@ -139,6 +143,9 @@ fun MousePanel(
             Slider(
                 value = sensitivity,
                 onValueChange = { sensitivity = it },
+                onValueChangeFinished = {
+                    prefs.edit().putFloat("mouse_speed", sensitivity).apply()
+                },
                 valueRange = 0.5f..4f,
                 modifier = Modifier.weight(1f),
             )
@@ -403,9 +410,9 @@ private suspend fun PointerInputScope.touchpadGestures(
 
             if (pressed.size == 1 && maxPointers == 1) {
                 val d = pressed[0].positionChange()
-                val speed = hypot(d.x, d.y)
-                moved += speed
-                val gain = sensitivity() * (1f + minOf(speed / 25f, 1.5f))
+                moved += hypot(d.x, d.y)
+                // Velocidad fija: la sensibilidad solo cambia con el deslizador.
+                val gain = sensitivity()
                 accX += d.x * gain
                 accY += d.y * gain
                 if (moved > slop) { // evita mover el cursor en un simple toque

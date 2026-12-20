@@ -23,7 +23,9 @@ El PIN (6 dígitos) lo muestra el receptor al iniciar. Tras 5 fallos desde una I
 {"type":"shortcut","char":"c","mods":["ctrl"]}   // Ctrl+C
 {"type":"media","key":"play_pause|next|previous|stop|mute|volume_up|volume_down"}
 ```
-Teclas (`key`): `enter esc backspace tab space delete win home end page_up page_down up down left right f1..f12`.
+Teclas (`key`): `enter esc backspace tab space insert delete win home end page_up page_down up down left right f1..f12`.
+
+Multimedia (`key`): `play_pause stop next previous volume_up volume_down mute`. El receptor usa backend nativo en Windows/Linux (con `pynput` como respaldo) para que las teclas multimedia lleguen al reproductor activo.
 
 ## Seguridad: limitaciones conocidas
 - El tráfico **no va cifrado**. El PIN no se envía, pero alguien que capture el handshake en tu red podría
