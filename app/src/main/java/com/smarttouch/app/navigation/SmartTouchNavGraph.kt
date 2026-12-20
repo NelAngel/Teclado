@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.smarttouch.app.ui.connections.ConnectionsScreen
 import com.smarttouch.app.ui.home.HomeScreen
 import com.smarttouch.app.ui.screens.PlaceholderScreen
 
@@ -14,11 +15,13 @@ fun SmartTouchNavGraph() {
         composable(Destination.Home.route) {
             HomeScreen(onNavigate = { navController.navigate(it.route) })
         }
+        composable(Destination.Connections.route) {
+            ConnectionsScreen(onBack = { navController.popBackStack() })
+        }
         listOf(
             Destination.Touchpad,
             Destination.Keyboard,
             Destination.Multimedia,
-            Destination.Connections,
             Destination.Settings,
         ).forEach { dest ->
             composable(dest.route) {

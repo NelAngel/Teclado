@@ -40,7 +40,8 @@ fun HomeScreen(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(if (state.connected) "Conectado" else "Desconectado", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    state.deviceName ?: "Sin dispositivo",
+                    state.deviceName?.let { name -> state.connectionType?.let { "$name · $it" } ?: name }
+                        ?: "Sin dispositivo",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
