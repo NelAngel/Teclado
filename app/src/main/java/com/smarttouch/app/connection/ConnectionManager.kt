@@ -4,6 +4,9 @@ import android.os.Build
 import com.smarttouch.app.connection.bluetooth.BluetoothHidManager
 import com.smarttouch.app.connection.bluetooth.BtLink
 import com.smarttouch.app.connection.wifi.WifiTransport
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
@@ -16,9 +19,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
+/** Frecuencia máxima de reportes de movimiento (~60 Hz); el primer movimiento se envía al instante. */
+private const val MOVE_INTERVAL_NS = 16_000_000L
+
 /**
  * Punto único de conexión. Mantiene una sola conexión activa (Wi-Fi o Bluetooth)
  * y expone el estado a la UI. Las pantallas de entrada solo usan [send].
+ *
+ * Los movimientos del touchpad se agrupan en un hilo dedicado para evitar saturar
+ * la cola de Bluetooth/WebSocket cuando la pantalla táctil muestrea a 120-240 Hz.
  */
 @Singleton
 class ConnectionManager @Inject constructor(
@@ -32,12 +41,95 @@ class ConnectionManager @Inject constructor(
     @Volatile private var active: InputTransport? = null
     private var wifiJob: Job? = null
 
+    // Un solo hilo conserva el orden entre movimientos, clics y teclas.
+    private val sender = ScheduledThreadPoolExecutor(
+        1,
+        ThreadFactory { r -> Thread(r, "smarttouch-input").apply { isDaemon = true } },
+    ).apply { setRemoveOnCancelPolicy(true) }
+
+    private val moveLock = Any()
+    private var pendingDx = 0
+    private var pendingDy = 0
+    private var pendingTransport: InputTransport? = null
+    private var moveFlushScheduled = false
+    private var lastMoveFlushNs = System.nanoTime() - MOVE_INTERVAL_NS
+
     init {
         scope.launch { bluetooth.link.collect(::onBluetoothLink) }
     }
 
     fun send(event: InputEvent) {
-        active?.send(event)
+        if (event is InputEvent.MouseMove) {
+            if (event.dx == 0 && event.dy == 0) return
+            val transport = active ?: return
+            var immediate = false
+            var delayNs = 0L
+            synchronized(moveLock) {
+                if (pendingTransport !== transport) {
+                    pendingDx = 0
+                    pendingDy = 0
+                    pendingTransport = transport
+                }
+                pendingDx += event.dx
+                pendingDy += event.dy
+                if (moveFlushScheduled) return
+                moveFlushScheduled = true
+                val elapsed = System.nanoTime() - lastMoveFlushNs
+                if (elapsed >= MOVE_INTERVAL_NS) {
+                    immediate = true
+                } else {
+                    delayNs = MOVE_INTERVAL_NS - elapsed
+                }
+            }
+            if (immediate) sender.execute { flushMove() }
+            else sender.schedule({ flushMove() }, delayNs, TimeUnit.NANOSECONDS)
+            return
+        }
+
+        val transport = active ?: return
+        var dx = 0
+        var dy = 0
+        synchronized(moveLock) {
+            if (pendingTransport === transport) {
+                dx = pendingDx
+                dy = pendingDy
+                pendingDx = 0
+                pendingDy = 0
+                pendingTransport = null
+            }
+        }
+        // El movimiento pendiente va antes que el clic/tecla para no romper arrastres.
+        sender.execute {
+            if (dx != 0 || dy != 0) transport.send(InputEvent.MouseMove(dx, dy))
+            transport.send(event)
+        }
+    }
+
+    private fun flushMove() {
+        val transport: InputTransport?
+        val dx: Int
+        val dy: Int
+        synchronized(moveLock) {
+            transport = pendingTransport
+            dx = pendingDx
+            dy = pendingDy
+            pendingDx = 0
+            pendingDy = 0
+            pendingTransport = null
+            moveFlushScheduled = false
+            if (dx != 0 || dy != 0) lastMoveFlushNs = System.nanoTime()
+        }
+        if (transport != null && transport === active && (dx != 0 || dy != 0)) {
+            transport.send(InputEvent.MouseMove(dx, dy))
+        }
+    }
+
+    private fun clearPendingMoves() {
+        synchronized(moveLock) {
+            pendingDx = 0
+            pendingDy = 0
+            pendingTransport = null
+        }
     }
 
     fun connectWifi(host: String, port: Int, pin: String) {
@@ -48,6 +140,7 @@ class ConnectionManager @Inject constructor(
             transport.onClosed = { reason ->
                 if (active === transport) {
                     active = null
+                    clearPendingMoves()
                     _state.value = if (reason == null) ConnectionState.Disconnected
                     else ConnectionState.Failed(reason)
                 }
@@ -80,6 +173,7 @@ class ConnectionManager @Inject constructor(
         wifiJob = null
         active?.close()
         active = null
+        clearPendingMoves()
         bluetooth.disconnect()
         _state.value = ConnectionState.Disconnected
     }
@@ -96,6 +190,7 @@ class ConnectionManager @Inject constructor(
                 val current = _state.value
                 if (active === bluetooth) {
                     active = null
+                    clearPendingMoves()
                     _state.value = ConnectionState.Disconnected
                 } else if (current is ConnectionState.Connecting && current.type == ConnectionType.BLUETOOTH) {
                     _state.value = ConnectionState.Failed(

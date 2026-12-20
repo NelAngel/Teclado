@@ -17,9 +17,12 @@ import com.smarttouch.app.connection.InputTransport
 import com.smarttouch.app.connection.KeyModifier
 import com.smarttouch.app.connection.SpecialKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.ArrayDeque
 import java.util.concurrent.Executors
+import java.util.concurrent.locks.ReentrantLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.concurrent.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,13 +58,23 @@ class BluetoothHidManager @Inject constructor(
     private val adapter: BluetoothAdapter? =
         context.getSystemService(BluetoothManager::class.java)?.adapter
 
-    // Un solo hilo: preserva el orden de los reportes y no bloquea la UI.
+    // Callbacks de registro HID del sistema.
     private val executor = Executors.newSingleThreadExecutor()
 
     @Volatile private var hid: BluetoothHidDevice? = null
     @Volatile private var host: BluetoothDevice? = null
     @Volatile private var target: BluetoothDevice? = null
-    private var buttons = 0 // solo se toca desde [executor]
+    @Volatile private var buttons = 0
+
+    // Cola de reportes con un hilo propio: fusiona movimientos consecutivos para que
+    // una conexión Bluetooth lenta no acumule retraso (el cursor no se queda atrás).
+    private val queueLock = ReentrantLock()
+    private val queueNotEmpty = queueLock.newCondition()
+    private val reportQueue = ArrayDeque<InputEvent>()
+    private val worker = Thread({ dispatchLoop() }, "smarttouch-hid").apply {
+        isDaemon = true
+        start()
+    }
 
     private val _status = MutableStateFlow<BtStatus>(BtStatus.Idle)
     val status: StateFlow<BtStatus> = _status.asStateFlow()
@@ -108,6 +121,7 @@ class BluetoothHidManager @Inject constructor(
     }
 
     fun disconnect() {
+        clearQueue()
         val device = host ?: target ?: return
         hid?.disconnect(device)
         target = null
@@ -116,9 +130,44 @@ class BluetoothHidManager @Inject constructor(
     override fun close() = disconnect()
 
     override fun send(event: InputEvent) {
-        val proxy = hid ?: return
-        val device = host ?: return
-        executor.execute {
+        if (hid == null || host == null) return
+        if (event is InputEvent.MouseMove && event.dx == 0 && event.dy == 0) return
+        queueLock.withLock {
+            if (event is InputEvent.MouseMove) {
+                val last = reportQueue.peekLast()
+                if (last is InputEvent.MouseMove) {
+                    reportQueue.removeLast()
+                    val dx = last.dx + event.dx
+                    val dy = last.dy + event.dy
+                    if (dx != 0 || dy != 0) reportQueue.addLast(InputEvent.MouseMove(dx, dy))
+                } else {
+                    reportQueue.addLast(event)
+                }
+            } else {
+                reportQueue.addLast(event)
+            }
+            queueNotEmpty.signalAll()
+        }
+    }
+
+    private fun clearQueue() {
+        queueLock.withLock { reportQueue.clear() }
+    }
+
+    private fun dispatchLoop() {
+        while (!Thread.currentThread().isInterrupted) {
+            val event = queueLock.withLock {
+                while (reportQueue.isEmpty()) {
+                    try {
+                        queueNotEmpty.await()
+                    } catch (_: InterruptedException) {
+                        return
+                    }
+                }
+                reportQueue.removeFirst()
+            }
+            val proxy = hid ?: continue
+            val device = host ?: continue
             try {
                 dispatch(proxy, device, event)
             } catch (_: SecurityException) {
@@ -195,6 +244,7 @@ class BluetoothHidManager @Inject constructor(
             hid = null
             host = null
             target = null
+            clearQueue()
             _status.value = BtStatus.Idle
             _link.value = BtLink.Disconnected
         }
@@ -218,6 +268,7 @@ class BluetoothHidManager @Inject constructor(
                     if (host == null || host == device) {
                         host = null
                         buttons = 0
+                        clearQueue()
                     }
                     _link.value = BtLink.Disconnected
                 }

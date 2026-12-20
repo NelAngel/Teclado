@@ -12,7 +12,9 @@ import json
 import logging
 import secrets
 import socket
+import threading
 import time
+from collections import deque
 
 from websockets.asyncio.server import serve
 from websockets.exceptions import ConnectionClosed
@@ -36,6 +38,13 @@ class LogInjector:
 
 class PynputInjector:
     def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.kb = None
+        self.mouse = None
+
+    def _ensure(self) -> None:
+        if self.kb is not None:
+            return
         from pynput.keyboard import Controller as Keyboard, Key
         from pynput.mouse import Button, Controller as Mouse
 
@@ -52,37 +61,108 @@ class PynputInjector:
         self.media = {k: getattr(Key, v) for k, v in media.items() if hasattr(Key, v)}
 
     def handle(self, ev: dict) -> None:
-        t = ev.get("type")
-        if t == "move":
-            self.mouse.move(_clamp(ev["dx"]), _clamp(ev["dy"]))
-        elif t == "button":
-            btn = self.buttons[ev["button"]]
-            (self.mouse.press if ev["pressed"] else self.mouse.release)(btn)
-        elif t == "scroll":
-            self.mouse.scroll(_clamp(ev.get("dx", 0)), _clamp(ev["dy"]))
-        elif t == "text":
-            self.kb.type(str(ev["text"])[:MAX_TEXT])
-        elif t == "key":
-            key = self.keys[ev["key"]]
-            mods = [self.mods[m] for m in ev.get("mods", [])]
-            with self.kb.pressed(*mods):
-                self.kb.press(key)
-                self.kb.release(key)
-        elif t == "shortcut":
-            ch = str(ev["char"])[:1]
-            mods = [self.mods[m] for m in ev.get("mods", [])]
-            with self.kb.pressed(*mods):
-                self.kb.press(ch)
-                self.kb.release(ch)
-        elif t == "media":
-            key = self.media.get(ev["key"])
-            if key is not None:
-                self.kb.press(key)
-                self.kb.release(key)
+        with self._lock:
+            self._ensure()
+            t = ev.get("type")
+            if t == "move":
+                self.mouse.move(_clamp(ev["dx"]), _clamp(ev["dy"]))
+            elif t == "button":
+                btn = self.buttons[ev["button"]]
+                (self.mouse.press if ev["pressed"] else self.mouse.release)(btn)
+            elif t == "scroll":
+                self.mouse.scroll(_clamp(ev.get("dx", 0)), _clamp(ev["dy"]))
+            elif t == "text":
+                self.kb.type(str(ev["text"])[:MAX_TEXT])
+            elif t == "key":
+                key = self.keys[ev["key"]]
+                mods = [self.mods[m] for m in ev.get("mods", [])]
+                with self.kb.pressed(*mods):
+                    self.kb.press(key)
+                    self.kb.release(key)
+            elif t == "shortcut":
+                ch = str(ev["char"])[:1]
+                mods = [self.mods[m] for m in ev.get("mods", [])]
+                with self.kb.pressed(*mods):
+                    self.kb.press(ch)
+                    self.kb.release(ch)
+            elif t == "media":
+                key = self.media.get(ev["key"])
+                if key is not None:
+                    self.kb.press(key)
+                    self.kb.release(key)
 
 
 def _clamp(v) -> int:
     return max(-MAX_DELTA, min(MAX_DELTA, int(v)))
+
+
+class InjectorWorker:
+    """Inyecta en un hilo aparte y fusiona movimientos consecutivos.
+
+    El bucle asyncio sigue leyendo el WebSocket aunque `pynput` tarde, y una ráfaga
+    de `move` se convierte en un solo desplazamiento acumulado en vez de una cola
+    que hace que el cursor vaya con retraso.
+    """
+
+    def __init__(self, injector) -> None:
+        self.injector = injector
+        self._cond = threading.Condition()
+        self._queue: deque[dict] = deque()
+        self._stopping = False
+        self._thread = threading.Thread(target=self._run, name="smarttouch-inject", daemon=True)
+        self._thread.start()
+
+    def submit(self, ev: dict) -> None:
+        if ev.get("type") == "move":
+            try:
+                dx = int(ev.get("dx", 0))
+                dy = int(ev.get("dy", 0))
+            except (TypeError, ValueError):
+                pass
+            else:
+                if dx == 0 and dy == 0:
+                    return
+                ev = {"type": "move", "dx": dx, "dy": dy}
+        with self._cond:
+            if self._stopping:
+                return
+            if ev.get("type") == "move":
+                last = self._queue[-1] if self._queue else None
+                if last is not None and last.get("type") == "move":
+                    last["dx"] += ev["dx"]
+                    last["dy"] += ev["dy"]
+                else:
+                    self._queue.append(ev)
+            else:
+                self._queue.append(ev)
+            self._cond.notify()
+
+    def _run(self) -> None:
+        while True:
+            with self._cond:
+                while not self._queue and not self._stopping:
+                    self._cond.wait()
+                if not self._queue:
+                    return
+                ev = self._queue.popleft()
+                if ev.get("type") == "move":
+                    while self._queue and self._queue[0].get("type") == "move":
+                        nxt = self._queue.popleft()
+                        ev["dx"] += nxt["dx"]
+                        ev["dy"] += nxt["dy"]
+            try:
+                self.injector.handle(ev)
+            except (KeyError, TypeError, ValueError):
+                log.debug("Mensaje inválido ignorado")
+            except Exception:
+                log.exception("Error inyectando evento")
+
+    def close(self) -> None:
+        with self._cond:
+            self._stopping = True
+            self._queue.clear()
+            self._cond.notify_all()
+        self._thread.join(timeout=1.0)
 
 
 # ---------------------------------------------------------------- servidor
@@ -133,17 +213,22 @@ class Receiver:
         except (asyncio.TimeoutError, ValueError, ConnectionClosed):
             return
 
+        worker = InjectorWorker(self.injector)
         try:
             async for message in ws:
                 try:
-                    self.injector.handle(json.loads(message))
-                except (ValueError, KeyError, TypeError):
+                    ev = json.loads(message)
+                except ValueError:
                     log.debug("Mensaje inválido ignorado: %r", message)
-                except Exception:  # error del sistema al inyectar: no cortar la sesión
-                    log.exception("Error inyectando evento")
+                    continue
+                if not isinstance(ev, dict):
+                    log.debug("Mensaje inválido ignorado: %r", message)
+                    continue
+                worker.submit(ev)
         except ConnectionClosed:
             pass
         finally:
+            worker.close()
             log.info("Desconectado: %s", name)
 
 
