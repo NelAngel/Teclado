@@ -5,6 +5,7 @@
 - Wi-Fi: WebSocket (OkHttp), autenticación por PIN (HMAC), descubrimiento mDNS.
 - Bluetooth: perfil HID Device (teclado + mouse + multimedia).
 - Pantalla Conexiones y estado en Home.
+- Touchpad (mover, clic, clic derecho, scroll, arrastrar), Teclado (texto en vivo, modificadores, atajos, teclas) y Multimedia (con repetición de volumen).
 - Receptor Python (`receiver/`) con `pynput` y `zeroconf`.
 
 ## [0.1.0] - Fase 1: Fundación

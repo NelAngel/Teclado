@@ -15,6 +15,7 @@ import com.smarttouch.app.connection.ConnectionType
 import com.smarttouch.app.connection.InputEvent
 import com.smarttouch.app.connection.InputTransport
 import com.smarttouch.app.connection.KeyModifier
+import com.smarttouch.app.connection.SpecialKey
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.Executors
 import javax.inject.Inject
@@ -149,10 +150,14 @@ class BluetoothHidManager @Inject constructor(
             is InputEvent.Text -> event.text.forEach { c ->
                 HidKeyMap.forChar(c)?.let { tap(proxy, device, it.usage, if (it.shift) KeyModifier.SHIFT.hidBit else 0) }
             }
-            is InputEvent.Key -> tap(
-                proxy, device, event.key.hid,
-                event.modifiers.fold(0) { acc, m -> acc or m.hidBit },
-            )
+            is InputEvent.Key -> {
+                var mods = event.modifiers.fold(0) { acc, m -> acc or m.hidBit }
+                if (event.key == SpecialKey.WIN) mods = mods or KeyModifier.META.hidBit
+                tap(proxy, device, event.key.hid, mods)
+            }
+            is InputEvent.Shortcut -> HidKeyMap.forChar(event.char.lowercaseChar())?.let {
+                tap(proxy, device, it.usage, event.modifiers.fold(0) { acc, m -> acc or m.hidBit })
+            }
             is InputEvent.Media -> {
                 proxy.sendReport(device, HidDescriptor.ID_CONSUMER, HidDescriptor.consumerReport(event.key.usage))
                 proxy.sendReport(device, HidDescriptor.ID_CONSUMER, HidDescriptor.consumerReport(0))

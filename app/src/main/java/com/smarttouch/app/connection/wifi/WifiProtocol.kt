@@ -29,6 +29,8 @@ internal object WifiProtocol {
             is InputEvent.Text -> o.put("type", "text").put("text", event.text)
             is InputEvent.Key -> o.put("type", "key").put("key", event.key.wire)
                 .put("mods", JSONArray(event.modifiers.map { it.wire }))
+            is InputEvent.Shortcut -> o.put("type", "shortcut").put("char", event.char.toString())
+                .put("mods", JSONArray(event.modifiers.map { it.wire }))
             is InputEvent.Media -> o.put("type", "media").put("key", event.key.wire)
         }
         return o.toString()

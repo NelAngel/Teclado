@@ -12,6 +12,8 @@ enum class KeyModifier(val wire: String, val hidBit: Int) {
 enum class SpecialKey(val wire: String, val hid: Int) {
     ENTER("enter", 0x28), ESC("esc", 0x29), BACKSPACE("backspace", 0x2A), TAB("tab", 0x2B),
     SPACE("space", 0x2C), DELETE("delete", 0x4C),
+    /** Tecla Windows/Cmd/Super sola (solo modificador, sin usage). */
+    WIN("win", 0),
     HOME("home", 0x4A), END("end", 0x4D), PAGE_UP("page_up", 0x4B), PAGE_DOWN("page_down", 0x4E),
     RIGHT("right", 0x4F), LEFT("left", 0x50), DOWN("down", 0x51), UP("up", 0x52),
     F1("f1", 0x3A), F2("f2", 0x3B), F3("f3", 0x3C), F4("f4", 0x3D), F5("f5", 0x3E), F6("f6", 0x3F),
@@ -42,6 +44,9 @@ sealed interface InputEvent {
 
     /** Pulsación (down+up) de una tecla especial, con modificadores opcionales. */
     data class Key(val key: SpecialKey, val modifiers: Set<KeyModifier> = emptySet()) : InputEvent
+
+    /** Combinación con un carácter, p. ej. Ctrl+C. */
+    data class Shortcut(val char: Char, val modifiers: Set<KeyModifier>) : InputEvent
 
     data class Media(val key: MediaKey) : InputEvent
 }

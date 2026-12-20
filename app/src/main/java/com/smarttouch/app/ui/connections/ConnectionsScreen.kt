@@ -35,7 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,7 +60,7 @@ fun ConnectionsScreen(
     val hosts by viewModel.hosts.collectAsStateWithLifecycle()
     val btStatus by viewModel.btStatus.collectAsStateWithLifecycle()
     val bonded by viewModel.bonded.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableStateOf(0) }
 
     DisposableEffect(Unit) {
         viewModel.startScan()

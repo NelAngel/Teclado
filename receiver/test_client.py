@@ -18,6 +18,8 @@ async def run(pin: str, port: int = 8765) -> None:
                    {"type": "text", "text": "Hola ñandú"},
                    {"type": "key", "key": "enter", "mods": ["ctrl"]},
                    {"type": "media", "key": "volume_up"},
+                   {"type": "shortcut", "char": "c", "mods": ["ctrl"]},
+                   {"type": "key", "key": "win", "mods": []},
                    {"type": "basura"}, "no es json"]:
             await ws.send(ev if isinstance(ev, str) else json.dumps(ev))
         await asyncio.sleep(0.3)

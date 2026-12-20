@@ -44,6 +44,7 @@ class PynputInjector:
         names = ["enter", "esc", "backspace", "tab", "space", "delete", "home", "end",
                  "page_up", "page_down", "up", "down", "left", "right"] + [f"f{i}" for i in range(1, 13)]
         self.keys = {n: getattr(Key, n) for n in names}
+        self.keys["win"] = Key.cmd
         self.mods = {"ctrl": Key.ctrl, "shift": Key.shift, "alt": Key.alt, "meta": Key.cmd}
         media = {"play_pause": "media_play_pause", "next": "media_next", "previous": "media_previous",
                  "volume_up": "media_volume_up", "volume_down": "media_volume_down",
@@ -67,6 +68,12 @@ class PynputInjector:
             with self.kb.pressed(*mods):
                 self.kb.press(key)
                 self.kb.release(key)
+        elif t == "shortcut":
+            ch = str(ev["char"])[:1]
+            mods = [self.mods[m] for m in ev.get("mods", [])]
+            with self.kb.pressed(*mods):
+                self.kb.press(ch)
+                self.kb.release(ch)
         elif t == "media":
             key = self.media.get(ev["key"])
             if key is not None:

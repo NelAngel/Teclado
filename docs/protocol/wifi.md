@@ -20,9 +20,10 @@ El PIN (6 dígitos) lo muestra el receptor al iniciar. Tras 5 fallos desde una I
 {"type":"scroll","dx":0,"dy":3}                  // dy>0 = arriba
 {"type":"text","text":"Hola"}
 {"type":"key","key":"enter","mods":["ctrl","shift","alt","meta"]}
+{"type":"shortcut","char":"c","mods":["ctrl"]}   // Ctrl+C
 {"type":"media","key":"play_pause|next|previous|stop|mute|volume_up|volume_down"}
 ```
-Teclas (`key`): `enter esc backspace tab space delete home end page_up page_down up down left right f1..f12`.
+Teclas (`key`): `enter esc backspace tab space delete win home end page_up page_down up down left right f1..f12`.
 
 ## Seguridad: limitaciones conocidas
 - El tráfico **no va cifrado**. El PIN no se envía, pero alguien que capture el handshake en tu red podría
