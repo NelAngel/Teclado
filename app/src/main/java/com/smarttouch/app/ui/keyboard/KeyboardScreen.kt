@@ -1,3 +1,4 @@
+
 package com.smarttouch.app.ui.keyboard
 
 import androidx.compose.foundation.layout.Arrangement
@@ -44,7 +45,6 @@ import com.smarttouch.app.connection.SpecialKey
 import com.smarttouch.app.ui.common.ConnectionBanner
 import com.smarttouch.app.ui.remote.RemoteViewModel
 
-/** Carácter invisible al inicio del campo: permite detectar «borrar» aunque no haya texto escrito. */
 private const val SENTINEL = "\u200B"
 private const val MAX_BODY = 60
 
@@ -56,35 +56,61 @@ fun KeyboardScreen(
     viewModel: RemoteViewModel = hiltViewModel(),
 ) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
+
     var text by remember { mutableStateOf(SENTINEL) }
     var mods by remember { mutableStateOf(emptySet<KeyModifier>()) }
+
     val focus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+    }
 
-    fun pressKey(key: SpecialKey, extra: Set<KeyModifier> = emptySet()) {
+    fun pressKey(
+        key: SpecialKey,
+        extra: Set<KeyModifier> = emptySet()
+    ) {
         viewModel.send(InputEvent.Key(key, mods + extra))
         mods = emptySet()
     }
 
-    fun shortcut(char: Char, modifiers: Set<KeyModifier>) =
+    fun shortcut(
+        char: Char,
+        modifiers: Set<KeyModifier>
+    ) {
         viewModel.send(InputEvent.Shortcut(char, modifiers))
+    }
 
-    // Convierte los cambios del campo de texto en pulsaciones: borrados = Backspace, añadidos = texto.
     fun onTyped(new: String) {
-        if (new.isEmpty()) { // el usuario borró incluso el carácter invisible
+        if (new.isEmpty()) {
             viewModel.send(InputEvent.Key(SpecialKey.BACKSPACE))
             text = SENTINEL
             return
         }
+
         val prev = text.removePrefix(SENTINEL)
         val cur = new.removePrefix(SENTINEL)
+
+        // Evita procesar textos que superen el límite.
+        if (cur.length > MAX_BODY) {
+            return
+        }
+
         var common = 0
         val limit = minOf(prev.length, cur.length)
-        while (common < limit && prev[common] == cur[common]) common++
 
-        repeat(prev.length - common) { viewModel.send(InputEvent.Key(SpecialKey.BACKSPACE)) }
+        while (common < limit && prev[common] == cur[common]) {
+            common++
+        }
+
+        // Caracteres eliminados.
+        repeat(prev.length - common) {
+            viewModel.send(InputEvent.Key(SpecialKey.BACKSPACE))
+        }
+
+        // Caracteres agregados.
         val added = cur.substring(common)
+
         if (added.isNotEmpty()) {
             if (mods.isNotEmpty() && added.length == 1) {
                 shortcut(added[0], mods)
@@ -93,7 +119,8 @@ fun KeyboardScreen(
                 viewModel.send(InputEvent.Text(added))
             }
         }
-        text = if (cur.length > MAX_BODY) SENTINEL else SENTINEL + cur
+
+        text = SENTINEL + cur
     }
 
     Scaffold(
@@ -102,49 +129,102 @@ fun KeyboardScreen(
                 title = { Text("Teclado") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Atrás")
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Atrás"
+                        )
                     }
-                },
+                }
             )
-        },
+        }
     ) { padding ->
+
         Column(
-            modifier = Modifier.padding(padding).verticalScroll(rememberScrollState()).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+
             ConnectionBanner(connection, onConnect)
 
             OutlinedTextField(
                 value = text,
                 onValueChange = { onTyped(it) },
-                label = { Text("Escribe aquí: se envía al equipo") },
-                modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                label = {
+                    Text("Escribe aquí: se envía al equipo")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focus),
                 keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.VisiblePassword, // sin autocorrector ni sugerencias
-                    imeAction = ImeAction.Send,
+                    keyboardType = KeyboardType.Text,
+                    autoCorrect = false,
+                    imeAction = ImeAction.Send
                 ),
-                keyboardActions = KeyboardActions(onSend = { pressKey(SpecialKey.ENTER) }),
+                keyboardActions = KeyboardActions(
+                    onSend = {
+                        pressKey(SpecialKey.ENTER)
+                    }
+                )
             )
 
             Section("Modificadores (se aplican a la siguiente tecla)") {
-                KeyModifier.entries.forEach { m ->
+                KeyModifier.entries.forEach { modifier ->
                     FilterChip(
-                        selected = m in mods,
-                        onClick = { mods = if (m in mods) mods - m else mods + m },
-                        label = { Text(modifierLabel(m)) },
+                        selected = modifier in mods,
+                        onClick = {
+                            mods = if (modifier in mods) {
+                                mods - modifier
+                            } else {
+                                mods + modifier
+                            }
+                        },
+                        label = {
+                            Text(modifierLabel(modifier))
+                        }
                     )
                 }
             }
 
             Section("Atajos") {
-                Shortcut("Copiar") { shortcut('c', setOf(KeyModifier.CTRL)) }
-                Shortcut("Pegar") { shortcut('v', setOf(KeyModifier.CTRL)) }
-                Shortcut("Cortar") { shortcut('x', setOf(KeyModifier.CTRL)) }
-                Shortcut("Todo") { shortcut('a', setOf(KeyModifier.CTRL)) }
-                Shortcut("Deshacer") { shortcut('z', setOf(KeyModifier.CTRL)) }
-                Shortcut("Guardar") { shortcut('s', setOf(KeyModifier.CTRL)) }
-                Shortcut("Alt+Tab") { viewModel.send(InputEvent.Key(SpecialKey.TAB, setOf(KeyModifier.ALT))) }
-                Shortcut("Win") { pressKey(SpecialKey.WIN) }
+                Shortcut("Copiar") {
+                    shortcut('c', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Pegar") {
+                    shortcut('v', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Cortar") {
+                    shortcut('x', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Todo") {
+                    shortcut('a', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Deshacer") {
+                    shortcut('z', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Guardar") {
+                    shortcut('s', setOf(KeyModifier.CTRL))
+                }
+
+                Shortcut("Alt+Tab") {
+                    viewModel.send(
+                        InputEvent.Key(
+                            SpecialKey.TAB,
+                            setOf(KeyModifier.ALT)
+                        )
+                    )
+                }
+
+                Shortcut("Win") {
+                    pressKey(SpecialKey.WIN)
+                }
             }
 
             Section("Teclas") {
@@ -165,39 +245,72 @@ fun KeyboardScreen(
             }
 
             Section("Función") {
-                SpecialKey.entries.filter { it.wire.matches(Regex("f\\d+")) }.forEach { key ->
-                    KeyButton(key.wire.uppercase()) { pressKey(key) }
-                }
+                SpecialKey.entries
+                    .filter { it.wire.matches(Regex("f\\d+")) }
+                    .forEach { key ->
+                        KeyButton(key.wire.uppercase()) {
+                            pressKey(key)
+                        }
+                    }
             }
         }
     }
 }
 
-private fun modifierLabel(m: KeyModifier) = when (m) {
-    KeyModifier.CTRL -> "Ctrl"
-    KeyModifier.SHIFT -> "Shift"
-    KeyModifier.ALT -> "Alt"
-    KeyModifier.META -> "Win"
-}
+private fun modifierLabel(modifier: KeyModifier): String =
+    when (modifier) {
+        KeyModifier.CTRL -> "Ctrl"
+        KeyModifier.SHIFT -> "Shift"
+        KeyModifier.ALT -> "Alt"
+        KeyModifier.META -> "Win"
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Section(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Section(
+    title: String,
+    content: @Composable () -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) { content() }
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            content()
+        }
     }
 }
 
 @Composable
-private fun KeyButton(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(label) }
+private fun KeyButton(
+    label: String,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp)
+    ) {
+        Text(label)
+    }
 }
 
 @Composable
-private fun Shortcut(label: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 14.dp)) { Text(label) }
+private fun Shortcut(
+    label: String,
+    onClick: () -> Unit
+) {
+    FilledTonalButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 14.dp)
+    ) {
+        Text(label)
+    }
 }
