@@ -65,8 +65,8 @@ private const val MAX_SPEED_PX_PER_SEC = 1100f
 private const val JOYSTICK_FRAME_MS = 16L
 
 enum class MouseMode(val label: String) {
-    JOYSTICK("Joystick"),
     TOUCHPAD("Touchpad"),
+    JOYSTICK("Joystick"),
 }
 
 @Composable
@@ -79,7 +79,7 @@ fun MousePanel(
 ) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("smarttouch_settings", Context.MODE_PRIVATE) }
-    var modeName by rememberSaveable { mutableStateOf(MouseMode.JOYSTICK.name) }
+    var modeName by rememberSaveable { mutableStateOf(MouseMode.TOUCHPAD.name) }
     var sensitivity by rememberSaveable { mutableStateOf(prefs.getFloat("mouse_speed", 1.5f)) }
     val mode = MouseMode.valueOf(modeName)
 
