@@ -71,7 +71,13 @@ fun HomeScreen(
         Button(onClick = { onNavigate(Destination.Connections) }, modifier = Modifier.fillMaxWidth()) {
             Text("Conectar")
         }
-        listOf(Destination.Touchpad, Destination.Keyboard, Destination.Multimedia, Destination.Settings).forEach {
+        listOf(
+            Destination.Touchpad,
+            Destination.Keyboard,
+            Destination.Multimedia,
+            Destination.Movement,
+            Destination.Settings,
+        ).forEach {
             OutlinedButton(onClick = { onNavigate(it) }, modifier = Modifier.fillMaxWidth()) { Text(it.title) }
         }
     }

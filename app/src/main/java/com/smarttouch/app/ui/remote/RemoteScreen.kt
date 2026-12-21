@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -35,6 +36,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.smarttouch.app.ui.common.RemoteHeader
 import com.smarttouch.app.ui.keyboard.KeyboardPanel
+import com.smarttouch.app.ui.movement.MovementPanel
 import com.smarttouch.app.ui.multimedia.MultimediaPanel
 import com.smarttouch.app.ui.touchpad.MousePanel
 
@@ -42,9 +44,10 @@ enum class RemoteTab(val label: String, val icon: ImageVector) {
     MOUSE("Mouse", Icons.Filled.Mouse),
     KEYBOARD("Teclado", Icons.Filled.Keyboard),
     MULTIMEDIA("Media", Icons.Filled.MusicNote),
+    MOVEMENT("Movimiento", Icons.Filled.SettingsRemote),
 }
 
-/** Control remoto unificado inspirado en un mini teclado físico: mouse, teclado y multimedia. */
+/** Control remoto unificado: mouse, teclado, multimedia y movimiento (mando tipo TV). */
 @Composable
 fun RemoteScreen(
     initialTab: RemoteTab = RemoteTab.MOUSE,
@@ -83,6 +86,11 @@ fun RemoteScreen(
                     onSend = viewModel::send,
                 )
                 RemoteTab.MULTIMEDIA -> MultimediaPanel(
+                    connection = connection,
+                    onConnect = onOpenConnections,
+                    onSend = viewModel::send,
+                )
+                RemoteTab.MOVEMENT -> MovementPanel(
                     connection = connection,
                     onConnect = onOpenConnections,
                     onSend = viewModel::send,
@@ -130,6 +138,7 @@ private fun RemoteTabBar(selected: RemoteTab, onSelect: (RemoteTab) -> Unit) {
                     fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
                     color = if (active) MaterialTheme.colorScheme.onPrimary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
                 )
             }
         }

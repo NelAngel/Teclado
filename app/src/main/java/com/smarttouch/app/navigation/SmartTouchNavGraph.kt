@@ -45,6 +45,13 @@ fun SmartTouchNavGraph() {
                 onOpenSettings = toSettings,
             )
         }
+        composable(Destination.Movement.route) {
+            RemoteScreen(
+                initialTab = RemoteTab.MOVEMENT,
+                onOpenConnections = toConnections,
+                onOpenSettings = toSettings,
+            )
+        }
         composable(Destination.Connections.route) {
             ConnectionsScreen(onBack = back)
         }

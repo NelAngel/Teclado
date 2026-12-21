@@ -2,11 +2,12 @@
 
 App Android que convierte el teléfono en un teclado y mouse inalámbrico (Bluetooth HID y Wi-Fi), con receptor para Windows y Linux.
 
-**Estado:** Control remoto unificado con Mouse (Joystick/Touchpad), Teclado QWERTY en pantalla y Multimedia. La conexión se mantiene en segundo plano mediante un servicio en primer plano y se restaura al reabrir la app.
+**Estado:** Control remoto unificado con Mouse (Joystick/Touchpad), Teclado QWERTY en pantalla, Multimedia y Movimiento (mando tipo TV). La conexión se mantiene en segundo plano mediante un servicio en primer plano y se restaura al reabrir la app.
 
 ## Novedades
 - **Identidad propia:** nombre visible `SDLYGANE TECLADO`, icono de lanzador adaptativo e imagen de marca en la cabecera.
 - **Teclado rediseñado:** disposición QWERTY con capas `ABC`, `123` y `NAV`, teclas Shift/Ctrl/Alt/Win, espacio, Enter, retroceso repetible, flechas, Inicio/Fin/RePág/AvPág, Ins/Supr, F1–F12, atajos rápidos y acentos (`á é í ó ú ñ`).
+- **Movimiento (mando tipo TV):** nueva pestaña a la derecha con cruceta direccional + OK/Enter, botones RePág (Home/Apps) y AvPág (Gemini), y botón F10 para apagar/bloquear el teclado, con diseño de mando físico.
 - **Velocidad estable:** el touchpad ya no acelera según la velocidad del dedo; la sensibilidad solo cambia con el deslizador y se guarda entre sesiones.
 - **Multimedia corregida:** play/pausa, anterior, siguiente, detener, silencio y volumen. El receptor usa backend nativo en Windows/Linux (con `pynput` como respaldo) y Bluetooth envía los reportes HID con una pulsación más fiable.
 - **Conexión persistente:** servicio en primer plano (`ConnectionService`) que evita que el sistema cierre la conexión al salir de la app; se guarda la última conexión (Wi-Fi o Bluetooth) para reconectar al reabrirla.

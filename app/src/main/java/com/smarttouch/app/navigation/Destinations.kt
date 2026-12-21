@@ -5,6 +5,7 @@ enum class Destination(val route: String, val title: String) {
     Touchpad("touchpad", "Touchpad"),
     Keyboard("keyboard", "Teclado"),
     Multimedia("multimedia", "Multimedia"),
+    Movement("movement", "Movimiento"),
     Connections("connections", "Conexiones"),
     Settings("settings", "Ajustes"),
 }

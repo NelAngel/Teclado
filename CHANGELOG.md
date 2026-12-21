@@ -3,6 +3,7 @@
 ## [Sin versión] - SDLYGANE TECLADO
 - Nombre visible `SDLYGANE TECLADO`, icono de lanzador adaptativo e imagen de marca en cabecera.
 - Teclado en pantalla rediseñado: QWERTY con capas ABC / 123 / NAV, modificadores, atajos, acentos, flechas, edición, F1–F12 y retroceso repetible.
+- Nueva pestaña `Movimiento` (mando tipo TV) a la derecha: cruceta arriba/abajo/izquierda/derecha con OK/Enter, RePág como Home/Apps, AvPág como Gemini y botón F10 de apagar/bloquear teclado.
 - Velocidad del touchpad sin aceleración automática; la sensibilidad se guarda en preferencias.
 - Multimedia: botones con respuesta visual y un solo evento por toque; Bluetooth espacia los reportes HID; el receptor usa backend nativo en Windows/Linux con `pynput` como respaldo (play/pausa, siguiente, anterior, detener y volumen).
 - Conexión persistente: `ConnectionService` en primer plano mantiene Wi-Fi/Bluetooth al salir de la app; `ConnectionStore` recuerda la última conexión para reconectar al reabrir.
