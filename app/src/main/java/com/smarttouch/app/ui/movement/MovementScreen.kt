@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -33,10 +34,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +46,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -60,7 +63,9 @@ import com.smarttouch.core.theme.StrokeColor
 import com.smarttouch.core.theme.Success
 import com.smarttouch.core.theme.Surface
 import com.smarttouch.core.theme.SurfaceElevated
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val RemoteBodyTop = Color(0xFF2B2B2E)
 private val RemoteBodyMid = Color(0xFF171719)
@@ -422,20 +427,8 @@ private fun RoundKey(
     onClick: () -> Unit,
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.90f else 1f, label = "roundKeyScale")
-
-    LaunchedEffect(pressed, repeat) {
-        if (repeat && pressed) {
-            currentOnClick()
-            delay(350)
-            while (pressed) {
-                currentOnClick()
-                delay(75)
-            }
-        }
-    }
 
     Box(
         modifier = modifier
@@ -444,11 +437,38 @@ private fun RoundKey(
             .clip(CircleShape)
             .background(if (pressed) pressedContainerColor else containerColor)
             .border(1.dp, if (pressed) Orange else borderColor, CircleShape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = { if (!repeat) currentOnClick() },
-            ),
+            .pointerInput(repeat) {
+                // Dispara en el instante en que se toca (no espera a que haya
+                // recomposición ni a soltar), y repite solo si se mantiene pulsada.
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        currentOnClick()
+                        try {
+                            if (repeat) {
+                                coroutineScope {
+                                    val repeatJob = launch {
+                                        delay(350)
+                                        while (true) {
+                                            currentOnClick()
+                                            delay(75)
+                                        }
+                                    }
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        repeatJob.cancel()
+                                    }
+                                }
+                            } else {
+                                tryAwaitRelease()
+                            }
+                        } finally {
+                            pressed = false
+                        }
+                    },
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(

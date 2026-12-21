@@ -3,10 +3,8 @@ package com.smarttouch.app.ui.keyboard
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,15 +23,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.TextUnit
@@ -50,7 +49,9 @@ import com.smarttouch.app.ui.common.SegmentedControl
 import com.smarttouch.core.theme.StrokeColor
 import com.smarttouch.core.theme.Surface
 import com.smarttouch.core.theme.SurfaceElevated
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private enum class Layer(val label: String) {
     LETTERS("ABC"),
@@ -330,20 +331,9 @@ private fun RowScope.KbKey(
     fontSize: TextUnit = 15.sp,
     onClick: () -> Unit,
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val currentOnClick by rememberUpdatedState(onClick)
+    var pressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (pressed) 0.94f else 1f, label = "keyScale")
-
-    LaunchedEffect(pressed, repeat) {
-        if (repeat && pressed) {
-            onClick()
-            delay(380)
-            while (pressed) {
-                onClick()
-                delay(65)
-            }
-        }
-    }
 
     val bg = when {
         accent -> MaterialTheme.colorScheme.primary
@@ -368,11 +358,36 @@ private fun RowScope.KbKey(
             .clip(RoundedCornerShape(10.dp))
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(10.dp))
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                onClick = { if (!repeat) onClick() },
-            )
+            .pointerInput(repeat) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        currentOnClick()
+                        try {
+                            if (repeat) {
+                                coroutineScope {
+                                    val repeatJob = launch {
+                                        delay(380)
+                                        while (true) {
+                                            currentOnClick()
+                                            delay(65)
+                                        }
+                                    }
+                                    try {
+                                        tryAwaitRelease()
+                                    } finally {
+                                        repeatJob.cancel()
+                                    }
+                                }
+                            } else {
+                                tryAwaitRelease()
+                            }
+                        } finally {
+                            pressed = false
+                        }
+                    },
+                )
+            }
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
