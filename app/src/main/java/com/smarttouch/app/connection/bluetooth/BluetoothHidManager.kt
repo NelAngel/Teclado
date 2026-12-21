@@ -17,6 +17,7 @@ import com.smarttouch.app.connection.InputTransport
 import com.smarttouch.app.connection.KeyModifier
 import com.smarttouch.app.connection.SpecialKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.text.Normalizer
 import java.util.ArrayDeque
 import java.util.concurrent.Executors
 import java.util.concurrent.locks.ReentrantLock
@@ -197,7 +198,8 @@ class BluetoothHidManager @Inject constructor(
             }
             is InputEvent.Scroll -> mouse(proxy, device, 0, 0, event.dy.coerceIn(-127, 127))
             is InputEvent.Text -> event.text.forEach { c ->
-                HidKeyMap.forChar(c)?.let { tap(proxy, device, it.usage, if (it.shift) KeyModifier.SHIFT.hidBit else 0) }
+                val mapped = HidKeyMap.forChar(c) ?: HidKeyMap.forChar(c.withoutDiacritics())
+                mapped?.let { tap(proxy, device, it.usage, if (it.shift) KeyModifier.SHIFT.hidBit else 0) }
             }
             is InputEvent.Key -> {
                 var mods = event.modifiers.fold(0) { acc, m -> acc or m.hidBit }
@@ -281,4 +283,10 @@ class BluetoothHidManager @Inject constructor(
             }
         }
     }
+}
+
+/** Quita tildes y diéresis (á → a, ñ → n) para el mapa HID con distribución US. */
+private fun Char.withoutDiacritics(): Char {
+    val decomposed = Normalizer.normalize(toString(), Normalizer.Form.NFD)
+    return decomposed.firstOrNull { it.code in 0x20..0x7E } ?: this
 }

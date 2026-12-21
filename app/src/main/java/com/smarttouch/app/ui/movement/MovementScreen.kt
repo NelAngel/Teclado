@@ -1,5 +1,14 @@
 package com.smarttouch.app.ui.movement
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,17 +32,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,11 +59,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.smarttouch.app.connection.ConnectionState
 import com.smarttouch.app.connection.InputEvent
 import com.smarttouch.app.connection.SpecialKey
@@ -76,6 +91,7 @@ private val KeyContent = Color(0xFFE8E8EA)
 private val HomeGreen = Color(0xFF57D98A)
 private val GeminiBlue = Color(0xFF7CB2FF)
 private val PowerRed = Color(0xFFFF5A5A)
+private val MicAccent = Color(0xFF9FB4FF)
 
 /**
  * Mando tipo control de TV: cruceta de movimiento con OK/Enter, teclas
@@ -229,6 +245,26 @@ private fun RemoteBody(
 
             // Cruceta de movimiento con OK/Enter en el centro.
             DPad(onSend = onSend)
+
+            // Atrás (Esc) y dictado por voz: mantén el micrófono para hablar
+            // y al soltar se escribe el texto reconocido en el equipo.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                TvSmartKey(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    title = "ATRÁS",
+                    subtitle = "Esc",
+                    accent = Orange,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSend(InputEvent.Key(SpecialKey.ESC)) },
+                )
+                PushToTalkKey(
+                    modifier = Modifier.weight(1f),
+                    onText = { text -> onSend(InputEvent.Text(text)) },
+                )
+            }
 
             // Teclas de acceso rápido: RePág (Home/Apps) y AvPág (Gemini).
             Row(
@@ -549,6 +585,223 @@ private fun TvSmartKey(
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Botón de dictado "mantener para hablar": mientras se mantiene pulsado se
+ * escucha por el micrófono y, al soltar, el texto reconocido se envía al
+ * equipo como [InputEvent.Text] (se escribe en el campo activo).
+ */
+@Composable
+private fun PushToTalkKey(
+    onText: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val currentOnText by rememberUpdatedState(onText)
+    var pressed by remember { mutableStateOf(false) }
+    var listening by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+
+    val recognizer = remember {
+        runCatching {
+            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
+    val listener = remember {
+        object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                listening = true
+                status = "Escuchando…"
+            }
+
+            override fun onBeginningOfSpeech() {
+                status = "Escuchando…"
+            }
+
+            override fun onRmsChanged(rmsdB: Float) = Unit
+
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+
+            override fun onEndOfSpeech() {
+                status = "Procesando…"
+            }
+
+            override fun onError(error: Int) {
+                listening = false
+                status = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No se entendió · intenta de nuevo"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Falta permiso de micrófono"
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Sin conexión para reconocer voz"
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Micrófono ocupado"
+                    SpeechRecognizer.ERROR_CLIENT -> null
+                    else -> "No se pudo reconocer la voz"
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                listening = false
+                val text = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (text.isNotEmpty()) {
+                    currentOnText(text)
+                    status = "Enviado: $text"
+                } else {
+                    status = "No se entendió · intenta de nuevo"
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val text = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    ?.trim()
+                    .orEmpty()
+                if (text.isNotEmpty()) status = "“$text”"
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        }
+    }
+
+    DisposableEffect(recognizer) {
+        recognizer?.setRecognitionListener(listener)
+        onDispose {
+            recognizer?.cancel()
+            recognizer?.destroy()
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        status = if (granted) {
+            "Permiso concedido · mantén para hablar"
+        } else {
+            "Permiso de micrófono denegado"
+        }
+    }
+
+    fun startListening() {
+        val engine = recognizer
+        if (engine == null) {
+            status = "Reconocimiento de voz no disponible"
+            return
+        }
+        if (listening) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) {
+            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+        listening = true
+        status = "Escuchando…"
+        try {
+            engine.startListening(intent)
+        } catch (_: Exception) {
+            listening = false
+            status = "No se pudo iniciar el micrófono"
+        }
+    }
+
+    fun stopListening() {
+        if (!listening) return
+        status = "Procesando…"
+        runCatching { recognizer?.stopListening() }
+    }
+
+    val currentStart by rememberUpdatedState<() -> Unit> { startListening() }
+    val currentStop by rememberUpdatedState<() -> Unit> { stopListening() }
+    val accent = if (listening || pressed) Orange else MicAccent
+
+    Column(
+        modifier = modifier
+            .scale(if (pressed) 0.96f else 1f)
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        if (listening || pressed) accent.copy(alpha = 0.22f) else SurfaceElevated,
+                        Surface,
+                    ),
+                ),
+            )
+            .border(
+                1.dp,
+                if (listening || pressed) accent else accent.copy(alpha = 0.35f),
+                RoundedCornerShape(20.dp),
+            )
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        currentStart()
+                        try {
+                            tryAwaitRelease()
+                        } finally {
+                            pressed = false
+                            currentStop()
+                        }
+                    },
+                )
+            }
+            .padding(horizontal = 10.dp, vertical = 11.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.16f))
+                .border(1.dp, accent.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Mic,
+                contentDescription = "Micrófono: mantén pulsado para dictar",
+                tint = accent,
+                modifier = Modifier.size(19.dp),
+            )
+        }
+        Text(
+            "HABLAR",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.5.sp,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+        )
+        Text(
+            status ?: if (listening) "Suelta para enviar" else "Mantén y habla",
+            style = MaterialTheme.typography.labelSmall,
+            color = if (listening) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
